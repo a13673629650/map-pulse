@@ -217,28 +217,42 @@
     });
     logCall('01', 'AMap.Map', '地图初始化成功 · amap://styles/darkblue');
 
-    // 能力 04：定位
-    state.geolocation = new AMap.Geolocation({ enableHighAccuracy: true, timeout: 8000, showMarker: true });
-    state.map.addControl(state.geolocation);
-    state.geolocation.getCurrentPosition((status, result) => {
-      if (status === 'complete' && result.position) {
-        state.myPos = { lng: result.position.lng, lat: result.position.lat };
-        $('#coord').textContent = `${state.myPos.lng.toFixed(4)}°E, ${state.myPos.lat.toFixed(4)}°N`;
-        logCall('04', 'AMap.Geolocation', `定位成功 ${state.myPos.lng.toFixed(4)}, ${state.myPos.lat.toFixed(4)}`);
-        toast('高德定位成功，已更新附近角色距离');
-      } else {
-        logCall('04', 'AMap.Geolocation', '定位未授权/失败，使用默认坐标');
-      }
-    });
+    // 真实模式先落地：即使后续某个插件失败，地图与气泡也不受影响
+    state.realMode = true;
+    $('#demoMap').classList.add('hidden');
+    $('#modeLabel').textContent = '真实高德地图模式 ✅ 6 项能力已接入';
+    $('#mapHint').textContent = '点击卡通头像 → 展开悬浮气泡聊天 · 点击「路线」规划路径';
 
-    // 能力 05：逆地理编码
-    state.geocoder = new AMap.Geocoder({ radius: 1000, extensions: 'base' });
-    state.geocoder.getAddress([state.myPos.lng, state.myPos.lat], (status, result) => {
-      if (status === 'complete' && result.regeocode) {
-        const name = result.regeocode.formattedAddress;
-        logCall('05', 'AMap.Geocoder', `逆地理编码：${name.slice(0, 24)}`);
-      }
-    });
+    // 能力 04：定位（独立保护）
+    try {
+      state.geolocation = new AMap.Geolocation({ enableHighAccuracy: true, timeout: 8000, showMarker: true });
+      state.map.addControl(state.geolocation);
+      state.geolocation.getCurrentPosition((status, result) => {
+        if (status === 'complete' && result.position) {
+          state.myPos = { lng: result.position.lng, lat: result.position.lat };
+          $('#coord').textContent = `${state.myPos.lng.toFixed(4)}°E, ${state.myPos.lat.toFixed(4)}°N`;
+          logCall('04', 'AMap.Geolocation', `定位成功 ${state.myPos.lng.toFixed(4)}, ${state.myPos.lat.toFixed(4)}`);
+          toast('高德定位成功，已更新附近角色距离');
+        } else {
+          logCall('04', 'AMap.Geolocation', '定位未授权/失败，使用默认坐标');
+        }
+      });
+    } catch (e) {
+      logCall('04', 'AMap.Geolocation', '定位插件不可用，使用默认坐标');
+    }
+
+    // 能力 05：逆地理编码（独立保护）
+    try {
+      state.geocoder = new AMap.Geocoder({ radius: 1000, extensions: 'base' });
+      state.geocoder.getAddress([state.myPos.lng, state.myPos.lat], (status, result) => {
+        if (status === 'complete' && result.regeocode) {
+          const name = result.regeocode.formattedAddress;
+          logCall('05', 'AMap.Geocoder', `逆地理编码：${name.slice(0, 24)}`);
+        }
+      });
+    } catch (e) {
+      logCall('05', 'AMap.Geocoder', '逆地理编码插件不可用');
+    }
 
     // 能力 03：悬浮气泡（InfoWindow 实例）
     state.infoWindow = new AMap.InfoWindow({ offset: new AMap.Pixel(38, -30), isCustom: true, autoMove: true });
@@ -265,14 +279,23 @@
       logCall('02', 'AMap.Marker', `添加角色 Marker：${ch.name}`);
     });
 
-    // 能力 06：路径规划实例
-    state.direction = new AMap.Direction({ policy: 'walking' });
-    logCall('06', 'AMap.Direction', '步行路径规划服务已就绪');
+    // 能力 06：路径规划（动态加载插件，失败不影响地图主流程）
+    try {
+      if (AMap.Direction) {
+        state.direction = new AMap.Direction({ policy: 'walking' });
+        logCall('06', 'AMap.Direction', '步行路径规划服务已就绪');
+      } else if (typeof AMap.plugin === 'function') {
+        AMap.plugin('AMap.Direction', () => {
+          if (AMap.Direction) {
+            state.direction = new AMap.Direction({ policy: 'walking' });
+            logCall('06', 'AMap.Direction', '步行路径规划服务已就绪（动态加载）');
+          }
+        });
+      }
+    } catch (e) {
+      logCall('06', 'AMap.Direction', '路径规划插件不可用，路线按钮将降级');
+    }
 
-    state.realMode = true;
-    $('#demoMap').classList.add('hidden');
-    $('#modeLabel').textContent = '真实高德地图模式 ✅ 6 项能力已接入';
-    $('#mapHint').textContent = '点击卡通头像 → 展开悬浮气泡聊天 · 点击「路线」规划路径';
     toast('高德地图已加载，6 项能力调用已开启');
     // 默认展开主角气泡
     setTimeout(() => showBubble(DATA.characters[0]), 600);
@@ -310,6 +333,7 @@
       await loadAMapScript();
       initRealAMap();
     } catch (e) {
+      logCall('01', 'AMap.Map', '地图初始化异常，降级演示模式：' + (e && e.message));
       initDemoMode();
     }
   }
